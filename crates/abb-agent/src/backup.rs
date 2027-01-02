@@ -783,7 +783,8 @@ pub fn startup_cleanup(check_orphans: bool) {
         Ok(((_, parts), _)) => {
             remove_stale_snapshots(&parts);
             if check_orphans {
-                crate::orphans::check(&parts, &Selection::WholeDevice, |warn, line, detail| {
+                crate::orphans::check(&parts, &Selection::WholeDevice, |_, warn, line, usage| {
+                    let detail = usage.map(crate::orphans::largest).unwrap_or_default();
                     eprintln!("{}btrfs: {line}{detail}", if warn { "warning: " } else { "" });
                 });
             }
@@ -1241,7 +1242,7 @@ mod tests {
             part("first", 2, 0, Fs::Btrfs, ""),
             part("second", 3, 0, Fs::Btrfs, ""),
         ];
-        let usage = |bytes| OrphanUsage { bytes, files: 1, largest: Some((257, 42, bytes)) };
+        let usage = |bytes| OrphanUsage { bytes, files: 1, top: vec![(257, 42, bytes)] };
         let mut scanned = Vec::new();
         precheck_with(&parts, 1, Strict, |p| {
             scanned.push(p.name.clone());
