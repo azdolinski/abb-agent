@@ -1,5 +1,6 @@
 //! Report committed orphan data and check the estimate before snapshotting.
 use crate::config::OrphanPrecheck;
+use crate::memory::Estimate;
 use crate::disk::{Fs, Partition};
 use btrfs_image::{Error, Filesystem, capture::{OrphanUsage, orphan_usage}};
 use std::time::Duration;
@@ -52,11 +53,14 @@ fn retry(mut read: impl FnMut() -> Result<OrphanUsage, Error>, mut sleep: impl F
     read()
 }
 
-pub fn check(parts: &[Partition], selection: &crate::backup::Selection, mut show: impl FnMut(bool, &str, &str)) {
+pub fn check(parts: &[Partition], selection: &crate::backup::Selection, mut show: impl FnMut(bool, &str, &str)) -> Estimate {
+    let mut ram = Estimate::default();
     let limit = crate::config::get().btrfs.orphan_capture_limit_mib;
     for p in parts.iter().filter(|p| p.fs == Fs::Btrfs && selection.selects(p)) {
         let name = crate::backup::alias(p);
-        match measure(p) {
+        let result = measure(p);
+        ram.add(result.as_ref().ok().map(|u| u.bytes), limit);
+        match result {
             Ok(usage) => {
                 let (warn, line) = report(&name, &usage, limit);
                 show(warn, &line, &largest(&usage));
@@ -64,6 +68,7 @@ pub fn check(parts: &[Partition], selection: &crate::backup::Selection, mut show
             Err(e) => show(true, &format!("{name}: cannot estimate deleted open files: {e}"), ""),
         }
     }
+    ram
 }
 
 /// The backup plan already omits unselected partitions. The actual capture
@@ -79,9 +84,12 @@ pub(crate) fn precheck_with(
     parts: &[Partition], limit: u32, mode: OrphanPrecheck,
     mut read: impl FnMut(&Partition) -> Result<OrphanUsage, Error>,
 ) -> Result<(), String> {
+    let mut ram = Estimate::default();
     for p in parts.iter().filter(|p| p.fs == Fs::Btrfs) {
         let name = crate::backup::alias(p);
-        let reason = match read(p) {
+        let result = read(p);
+        ram.add(result.as_ref().ok().map(|u| u.bytes), limit);
+        let reason = match result {
             Ok(usage) => {
                 let (over, line) = report(&name, &usage, limit);
                 if !over {
@@ -100,6 +108,7 @@ pub(crate) fn precheck_with(
             }
         }
     }
+    ram.log();
     Ok(())
 }
 
