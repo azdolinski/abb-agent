@@ -783,9 +783,10 @@ pub fn startup_cleanup(check_orphans: bool) {
         Ok(((_, parts), _)) => {
             remove_stale_snapshots(&parts);
             if check_orphans {
-                crate::orphans::check(&parts, &Selection::WholeDevice, |warn, line, detail| {
+                let ram = crate::orphans::check(&parts, &Selection::WholeDevice, |warn, line, detail| {
                     eprintln!("{}btrfs: {line}{detail}", if warn { "warning: " } else { "" });
                 });
+                ram.log();
             }
         }
         Err(e) => eprintln!("cleaning up leftover snapshots: {e}"),

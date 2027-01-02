@@ -9,6 +9,7 @@ mod filerestore;
 mod fixup;
 mod hooks;
 mod host;
+mod memory;
 mod nodes;
 mod orphans;
 mod raw;
@@ -494,10 +495,14 @@ fn status(watch: bool) {
         .collect();
     let info = tasks.first().and_then(task::TaskInfo::parse);
     let selection = info.as_ref().map_or(&backup::Selection::WholeDevice, |i| &i.selection);
-    orphans::check(&parts, selection, |warn, line, _| {
+    let ram = orphans::check(&parts, selection, |warn, line, _| {
         let value = if warn { format!("{} {line}", st.mark(ui::Mark::Warn)) } else { line.to_string() };
         println!("{}", st.row("Orphans", &value));
     });
+    if let Some((warn, line)) = ram.report() {
+        let value = if warn { format!("{} {line}", st.mark(ui::Mark::Warn)) } else { line };
+        println!("{}", st.row("RAM", &value));
+    }
     println!("{}", st.row("Disks", &disks.join(", ")));
     if let Some(info) = info {
         println!("{}", st.row("Volumes", &info.selection.volumes()));

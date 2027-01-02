@@ -282,6 +282,12 @@ The budget is per filesystem, allocated as needed in addition to other backup me
 A zero budget allows no extra orphan data. Close applications holding large deleted
 files or raise the limit if RAM permits.
 
+The `RAM` row in `abb-agent status` compares the estimated orphan buffers across
+selected filesystems with `MemAvailable` in `/proc/meminfo`. Each estimate is capped
+at the per-filesystem budget. At 80% or more the agent warns without blocking the
+backup. Startup and backup prechecks also log the comparison. Other buffers and
+cgroup limits are outside this system-wide estimate.
+
 Every backup checks committed metadata before the console pre-script and snapshots.
 Transient reads are retried after 1, 2 and 4 seconds. The estimate can be high if the
 capture already covers some blocks as recent writes, or low if more files are deleted.
