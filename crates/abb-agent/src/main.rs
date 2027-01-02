@@ -11,6 +11,7 @@ mod hooks;
 mod host;
 mod nodes;
 mod orphans;
+mod owners;
 mod raw;
 mod scheduler;
 mod scripts;
@@ -36,8 +37,9 @@ const USAGE: &str = "usage:
                                                          two-factor code prompted when needed;
                                                          --same-machine: keep the device if the
                                                          hardware UUID cannot be read)
-  abb-agent status [-w]                                  connection and task status (-w: follow a
-                                                         running backup until it ends)
+  abb-agent status [-w] [-v]                             connection and task status (-w: follow a
+                                                         running backup, -v: show processes holding
+                                                         the largest deleted files on btrfs)
   abb-agent daemon                                       service: heartbeat, events, scheduled backups
   abb-agent backup [-v]                                  back up now, in the foreground (-v: the log here,
                                                          not the journal)
@@ -58,7 +60,7 @@ fn main() {
     // What each command accepts: flags, options with a value, at most so many other words.
     let (flags, opts, words): (&[&str], &[&str], usize) = match cmd {
         "connect" => (&["--same-machine"], &["-a", "-u", "-p", "--otp"], 0),
-        "status" => (&["-w", "--watch"], &[], 0),
+        "status" => (&["-w", "--watch", "-v", "--verbose"], &[], 0),
         "backup" => (&["-v", "--verbose"], &[], 0),
         "disks" | "probe" | "trust" => (&[], &[], 1),
         "bench" => (&[], &["--limit", "--image"], usize::MAX),
@@ -130,7 +132,7 @@ fn main() {
             sess.state.save().unwrap_or_else(|e| die(e));
             println!("pinned the certificate {} of {}", fingerprint_hex(&c.fingerprint), sess.state.server);
         }
-        "status" => status(args.flag("-w") || args.flag("--watch")),
+        "status" => status(args.flag("-w") || args.flag("--watch"), args.flag("-v") || args.flag("--verbose")),
         "cleanup" => backup::startup_cleanup(false),
         "backup" => {
             control::handle_stop_signals();
@@ -415,7 +417,7 @@ fn follow(st: &ui::Style) {
     }
 }
 
-fn status(watch: bool) {
+fn status(watch: bool, verbose: bool) {
     let st = ui::Style::for_fd(1);
     let sess = load();
     let sep = format!(" {} ", st.sep());
@@ -494,9 +496,14 @@ fn status(watch: bool) {
         .collect();
     let info = tasks.first().and_then(task::TaskInfo::parse);
     let selection = info.as_ref().map_or(&backup::Selection::WholeDevice, |i| &i.selection);
-    orphans::check(&parts, selection, |warn, line, _| {
+    orphans::check(&parts, selection, |p, warn, line, usage| {
         let value = if warn { format!("{} {line}", st.mark(ui::Mark::Warn)) } else { line.to_string() };
         println!("{}", st.row("Orphans", &value));
+        if verbose && let Some(usage) = usage {
+            for (i, row) in owners::rows(p, usage).iter().enumerate() {
+                println!("{}", st.row(if i == 0 { "Top files" } else { "" }, row));
+            }
+        }
     });
     println!("{}", st.row("Disks", &disks.join(", ")));
     if let Some(info) = info {

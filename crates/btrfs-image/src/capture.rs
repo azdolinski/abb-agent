@@ -330,8 +330,8 @@ fn visit_orphans(
 pub struct OrphanUsage {
     pub bytes: u64,
     pub files: usize,
-    /// Subvolume, inode and bytes of the largest contributor.
-    pub largest: Option<(u64, u64, u64)>,
+    /// Largest contributors (subvolume, inode, distinct bytes), largest first.
+    pub top: Vec<(u64, u64, u64)>,
 }
 
 impl OrphanUsage {
@@ -346,8 +346,10 @@ impl OrphanUsage {
         self.files += 1;
         if bytes > 0 {
             self.bytes += bytes;
-            if self.largest.is_none_or(|(_, _, n)| n < bytes) {
-                self.largest = Some((subvol, ino, bytes));
+            let pos = self.top.partition_point(|&(_, _, n)| n >= bytes);
+            if pos < 5 {
+                self.top.insert(pos, (subvol, ino, bytes));
+                self.top.truncate(5);
             }
         }
         Ok(())
@@ -378,5 +380,9 @@ fn orphan_usage_counts_shared_extents_once() {
     usage.add(&mut seen, 257, 42, vec![(4096, 4096), (8192, 8192)]).unwrap();
     usage.add(&mut seen, 257, 43, vec![(4096, 4096)]).unwrap();
     assert_eq!((usage.files, usage.bytes), (3, 12288));
-    assert_eq!(usage.largest, Some((257, 42, 8192)));
+    assert_eq!(usage.top, [(257, 42, 8192), (256, 42, 4096)]);
+    for n in 3..=9 {
+        usage.add(&mut seen, 257, n, vec![(n * 65536, n * 4096)]).unwrap();
+    }
+    assert_eq!(usage.top.iter().map(|&(_, ino, _)| ino).collect::<Vec<_>>(), [9, 8, 7, 6, 5]);
 }

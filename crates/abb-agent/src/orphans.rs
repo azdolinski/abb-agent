@@ -28,8 +28,8 @@ fn report(name: &str, usage: &OrphanUsage, limit: u32) -> (bool, String) {
     (over, line)
 }
 
-fn largest(usage: &OrphanUsage) -> String {
-    usage.largest.map_or_else(String::new, |(subvol, ino, bytes)| {
+pub fn largest(usage: &OrphanUsage) -> String {
+    usage.top.first().copied().map_or_else(String::new, |(subvol, ino, bytes)| {
         format!(", largest contributor: subvolume {subvol} inode {ino} ({:.2} MiB)", bytes as f64 / MIB as f64)
     })
 }
@@ -52,16 +52,16 @@ fn retry(mut read: impl FnMut() -> Result<OrphanUsage, Error>, mut sleep: impl F
     read()
 }
 
-pub fn check(parts: &[Partition], selection: &crate::backup::Selection, mut show: impl FnMut(bool, &str, &str)) {
+pub fn check(parts: &[Partition], selection: &crate::backup::Selection, mut show: impl FnMut(&Partition, bool, &str, Option<&OrphanUsage>)) {
     let limit = crate::config::get().btrfs.orphan_capture_limit_mib;
     for p in parts.iter().filter(|p| p.fs == Fs::Btrfs && selection.selects(p)) {
         let name = crate::backup::alias(p);
         match measure(p) {
             Ok(usage) => {
                 let (warn, line) = report(&name, &usage, limit);
-                show(warn, &line, &largest(&usage));
+                show(p, warn, &line, Some(&usage));
             }
-            Err(e) => show(true, &format!("{name}: cannot estimate deleted open files: {e}"), ""),
+            Err(e) => show(p, true, &format!("{name}: cannot estimate deleted open files: {e}"), None),
         }
     }
 }
@@ -112,7 +112,7 @@ fn warn_only_above_budget() {
     assert_eq!(report("/", &usage, 1), (false, "/ · 1 deleted open file · ~1.0 / 1 MiB (100.0%)".into()));
     assert!(report("/", &usage, 0).0);
     usage.bytes += 4096;
-    usage.largest = Some((257, 42, MIB));
+    usage.top.push((257, 42, MIB));
     let (warn, line) = report("/", &usage, 1);
     assert!(warn);
     assert_eq!(line, "/ · 1 deleted open file · ~1.0 / 1 MiB (100.4%) · orphan_capture_limit_mib exceeded");

@@ -278,6 +278,12 @@ orphan_capture_limit_mib = 1024
 orphan_precheck = "strict"
 ```
 
+Run `sudo abb-agent status -v` (or `--verbose`) to see up to five files contributing
+the most to each estimate, with basenames, process names and PIDs. Shared extents
+are counted once. This local, best-effort lookup uses Linux procfs. A file may
+show only its subvolume and inode if a process exited, access is restricted or
+the subvolume is not mounted separately. Names are not sent to the NAS.
+
 The budget is per filesystem, allocated as needed in addition to other backup memory.
 A zero budget allows no extra orphan data. Close applications holding large deleted
 files or raise the limit if RAM permits.
@@ -311,7 +317,7 @@ Other commands:
 
 | command | |
 |---|---|
-| `abb-agent status [-w]` | connection, tasks, last backup and next scheduled one; `-w` follows a running backup with a live progress bar until it ends |
+| `abb-agent status [-w] [-v]` | `-w` follows a running backup, `-v` lists processes holding the largest deleted files on btrfs |
 | `abb-agent backup [-v]` | run a backup now, in the foreground: steps and a progress bar on a terminal, the detailed log in the journal (`journalctl -t abb-agent`); `-v` prints the log instead |
 | `abb-agent config` | show the configuration in effect |
 | `abb-agent cleanup` | delete the snapshots left by an interrupted backup (the service does it when it starts) |
